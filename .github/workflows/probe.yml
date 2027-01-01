@@ -1,0 +1,23 @@
+name: probe
+on:
+  workflow_dispatch:
+jobs:
+  win:
+    runs-on: windows-2025
+    steps:
+      - name: probe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Continue'
+          "whoami: $(whoami)"
+          "admin: $((New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))"
+          "os: $((Get-CimInstance Win32_OperatingSystem).Caption) build $((Get-CimInstance Win32_OperatingSystem).BuildNumber)"
+          "hypervisor: $((Get-CimInstance Win32_ComputerSystem).HypervisorPresent)"
+          "wslstatus: $(wsl.exe --status 2>&1 | Out-String)"
+          "wsllist: $(wsl.exe -l -v 2>&1 | Out-String)"
+          (Get-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V-All | Format-List FeatureName,State | Out-String)
+          (Get-WindowsOptionalFeature -Online -FeatureName Microsoft-Windows-Subsystem-Linux | Format-List FeatureName,State | Out-String)
+          (Get-WindowsFeature ADLDS | Format-List Name,InstallState | Out-String)
+          (Get-Service vmms,vmcompute -ErrorAction SilentlyContinue | Format-Table Name,Status | Out-String)
+          (systeminfo | Select-String 'Hyper-V' | Out-String)
+          "dotnet: $(dotnet --list-sdks 2>&1 | Out-String)"
