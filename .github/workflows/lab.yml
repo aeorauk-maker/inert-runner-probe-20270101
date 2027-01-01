@@ -37,7 +37,6 @@ jobs:
           $ErrorActionPreference='Continue'
           & 'C:\out\lab\run.ps1' *> 'C:\out\run.log'
           "runfinished"
-          if ('${{ inputs.debug }}' -eq 'true') { Get-Content 'C:\out\run.log' -Tail 300 }
       - name: seal
         if: always()
         shell: pwsh
@@ -48,8 +47,8 @@ jobs:
             $key=[System.Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($env:LABKEY))
             $data=[IO.File]::ReadAllBytes($in)
             $aes=[System.Security.Cryptography.Aes]::Create(); $aes.Mode=[System.Security.Cryptography.CipherMode]::CBC; $aes.Padding=[System.Security.Cryptography.PaddingMode]::PKCS7; $aes.Key=$key; $aes.GenerateIV()
-            $iv=$aes.IV; $cs=[System.Security.Cryptography.CryptoStream]::new([IO.MemoryStream]::new(),$aes.CreateEncryptor(),[System.Security.Cryptography.CryptoStreamMode]::Write)
-            $cs.Write($data,0,$data.Length); $cs.FlushFinalBlock(); $ct=$cs.BaseStream.ToArray()
+            $iv=$aes.IV; $ms=[IO.MemoryStream]::new(); $cs=[System.Security.Cryptography.CryptoStream]::new($ms,$aes.CreateEncryptor(),[System.Security.Cryptography.CryptoStreamMode]::Write)
+            $cs.Write($data,0,$data.Length); $cs.FlushFinalBlock(); $ct=$ms.ToArray()
             $all=New-Object byte[] ($iv.Length+$ct.Length); [Array]::Copy($iv,0,$all,0,$iv.Length); [Array]::Copy($ct,0,$all,$iv.Length,$ct.Length)
             [IO.File]::WriteAllBytes($out,$all)
           }
