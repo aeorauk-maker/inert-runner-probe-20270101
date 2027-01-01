@@ -1,0 +1,20 @@
+name: probe2
+on:
+  workflow_dispatch:
+jobs:
+  win:
+    runs-on: windows-2025
+    steps:
+      - name: probe
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          $ErrorActionPreference='Continue'
+          foreach($f in 'VirtualMachinePlatform','Microsoft-Hyper-V-All','HypervisorPlatform'){ (Get-WindowsOptionalFeature -Online -FeatureName $f -ErrorAction SilentlyContinue | Format-List FeatureName,State | Out-String) }
+          (Get-Service LxssManager -ErrorAction SilentlyContinue | Format-Table Name,Status | Out-String)
+          "install:"
+          (wsl.exe --install -d Ubuntu --no-launch 2>&1 | Out-String)
+          "list:"
+          (wsl.exe -l -v 2>&1 | Out-String)
+          "run:"
+          (wsl.exe -d Ubuntu -u root -- bash -c "uname -a; head -2 /etc/os-release; ls /usr/sbin/samba 2>&1; samba-tool --version 2>&1 | head -2" 2>&1 | Out-String)
