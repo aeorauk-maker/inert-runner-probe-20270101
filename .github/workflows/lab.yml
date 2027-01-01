@@ -1,0 +1,59 @@
+name: lab
+on:
+  workflow_dispatch:
+jobs:
+  win:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: prep
+        shell: pwsh
+        env:
+          LABKEY: ${{ secrets.LABKEY }}
+        run: |
+          New-Item -ItemType Directory -Force C:\out | Out-Null
+          function Decrypt-File($in,$out){
+            $key=[System.Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($env:LABKEY))
+            $b=[IO.File]::ReadAllBytes($in)
+            $iv=[byte[]]($b[0..15]); $ct=[byte[]]($b[16..($b.Length-1)])
+            $aes=[System.Security.Cryptography.Aes]::Create(); $aes.Mode=[System.Security.Cryptography.CipherMode]::CBC; $aes.Padding=[System.Security.Cryptography.PaddingMode]::PKCS7; $aes.Key=$key; $aes.IV=$iv
+            $src=[IO.MemoryStream]::new($ct); $cs=[System.Security.Cryptography.CryptoStream]::new($src,$aes.CreateDecryptor(),[System.Security.Cryptography.CryptoStreamMode]::Read)
+            $dst=[IO.MemoryStream]::new(); $cs.CopyTo($dst); $cs.Dispose()
+            [IO.File]::WriteAllBytes($out,$dst.ToArray())
+          }
+          Decrypt-File (Join-Path $env:GITHUB_WORKSPACE 'lab.bin') 'C:\out\lab.zip'
+          Expand-Archive -Path 'C:\out\lab.zip' -DestinationPath 'C:\out\lab' -Force
+          "prepared"
+      - name: run
+        shell: pwsh
+        env:
+          LABKEY: ${{ secrets.LABKEY }}
+        run: |
+          $ErrorActionPreference='Continue'
+          & 'C:\out\lab\run.ps1' *> 'C:\out\run.log'
+          "runfinished"
+      - name: seal
+        shell: pwsh
+        env:
+          LABKEY: ${{ secrets.LABKEY }}
+        run: |
+          function Encrypt-File($in,$out){
+            $key=[System.Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($env:LABKEY))
+            $data=[IO.File]::ReadAllBytes($in)
+            $aes=[System.Security.Cryptography.Aes]::Create(); $aes.Mode=[System.Security.Cryptography.CipherMode]::CBC; $aes.Padding=[System.Security.Cryptography.PaddingMode]::PKCS7; $aes.Key=$key; $aes.GenerateIV()
+            $iv=$aes.IV; $cs=[System.Security.Cryptography.CryptoStream]::new([IO.MemoryStream]::new(),$aes.CreateEncryptor(),[System.Security.Cryptography.CryptoStreamMode]::Write)
+            $cs.Write($data,0,$data.Length); $cs.FlushFinalBlock(); $ct=$cs.BaseStream.ToArray()
+            $all=New-Object byte[] ($iv.Length+$ct.Length); [Array]::Copy($iv,0,$all,0,$iv.Length); [Array]::Copy($ct,0,$all,$iv.Length,$ct.Length)
+            [IO.File]::WriteAllBytes($out,$all)
+          }
+          New-Item -ItemType Directory -Force 'C:\out\res' | Out-Null
+          Copy-Item 'C:\out\run.log' 'C:\out\res\run.log' -Force -ErrorAction SilentlyContinue
+          Compress-Archive -Path 'C:\out\res\*' -DestinationPath 'C:\out\res.zip' -Force
+          Encrypt-File 'C:\out\res.zip' 'C:\out\result.bin'
+          "sealed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: res
+          path: C:\out\result.bin
