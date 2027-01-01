@@ -1,6 +1,10 @@
 name: lab
 on:
   workflow_dispatch:
+    inputs:
+      debug:
+        type: boolean
+        default: false
 jobs:
   win:
     runs-on: windows-2025
@@ -33,7 +37,9 @@ jobs:
           $ErrorActionPreference='Continue'
           & 'C:\out\lab\run.ps1' *> 'C:\out\run.log'
           "runfinished"
+          if ('${{ inputs.debug }}' -eq 'true') { Get-Content 'C:\out\run.log' -Tail 300 }
       - name: seal
+        if: always()
         shell: pwsh
         env:
           LABKEY: ${{ secrets.LABKEY }}
