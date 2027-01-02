@@ -1,0 +1,45 @@
+name: ci-r3-src
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  srcbuild:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 130
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: dotnet/efcore
+          ref: v11.0.1
+          path: efcore
+          fetch-depth: 1
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            11.0.x
+      - name: build
+        shell: bash
+        timeout-minutes: 115
+        continue-on-error: true
+        env:
+          K: ${{ secrets.EOP3290R3SRCKEY }}
+        run: |
+          mkdir -p w && openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -md sha256 -pass env:K -in lab2.bin -out p.tgz && tar -C w -xzf p.tgz
+          cp w/lab/srcbuild/SqliteDatabaseModelFactory.fixed.cs efcore/src/EFCore.Sqlite.Core/Scaffolding/Internal/SqliteDatabaseModelFactory.cs
+          bash w/lab/srcbuild.sh > log.txt 2>&1
+      - name: seal
+        if: always()
+        shell: bash
+        env:
+          K: ${{ secrets.EOP3290R3SRCKEY }}
+        run: |
+          if [ -f log.txt ]; then openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -md sha256 -pass env:K -in log.txt -out out.bin; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: src-out
+          path: out.bin
+          retention-days: 2
+          if-no-files-found: ignore
