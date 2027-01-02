@@ -1,10 +1,15 @@
 name: esc3290-r1
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        type: string
+        default: all
 permissions:
   contents: read
 jobs:
   linux:
+    if: inputs.only == 'all' || inputs.only == 'linux'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
@@ -37,6 +42,7 @@ jobs:
           name: result-linux
           path: /tmp/result.bin
   macos:
+    if: inputs.only == 'all' || inputs.only == 'macos'
     runs-on: macos-15
     timeout-minutes: 150
     steps:
@@ -69,6 +75,7 @@ jobs:
           name: result-macos
           path: /tmp/result.bin
   windows:
+    if: inputs.only == 'all' || inputs.only == 'windows'
     runs-on: windows-2025
     timeout-minutes: 150
     steps:
