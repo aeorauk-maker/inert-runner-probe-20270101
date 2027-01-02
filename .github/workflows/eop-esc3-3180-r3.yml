@@ -1,0 +1,48 @@
+name: eop-esc3-3180-r3
+on:
+  workflow_dispatch:
+    inputs:
+      arms:
+        description: comma separated arms
+        default: "attack-embed,attack-embed-hand,attack-embed-noaction,attack-embed-repaired,attack-embed-refused,attack-embed-stock-after,plainvalue-embed,plainvalue-embed-repaired,plainvalue-embed-refused,attack-embed-refonly,trust-own-attack-embed,attack-normalref-use,attack-privatefalse-use,attack-nocom-embed,plain-nocom-embed,attack-embed-opt,attack-embed-refp,attack-embed-multi,attack-embed-multi2,attack-embed-out,attack-embed-out2,attack-embed-in,attack-embed-params,method-attack,prop-attack"
+      n:
+        description: trials per arm
+        default: "3"
+permissions:
+  contents: read
+jobs:
+  lab:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022, ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '11.0.101' }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: lab
+        shell: bash
+        env:
+          LABKEY: ${{ secrets.ESC3_3180_R3KEY }}
+        run: |
+          mkdir -p work && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:LABKEY -in data3180r3.bin | tar -C work -xzf -
+          K="$LABKEY"; unset LABKEY
+          cd work
+          dotnet tool install --tool-path tool roslyn-language-server --version 5.13.0-1.26514.10 > out-tool.log 2>&1
+          echo "tool rc=$?" >> out-tool.log
+          SD=$(dirname "$(find tool -name roslyn-language-server.dll | head -1)")
+          if [ -f ws-fixed.dll ]; then cp -r "$SD" langserver-fixed; cp ws-fixed.dll langserver-fixed/Microsoft.CodeAnalysis.CSharp.Workspaces.dll; fi
+          if [ -f ws-refused.dll ]; then cp -r "$SD" langserver-refused; cp ws-refused.dll langserver-refused/Microsoft.CodeAnalysis.CSharp.Workspaces.dll; fi
+          ( python lab/impl3.py "${{ inputs.arms }}" "${{ inputs.n }}" > output.txt 2>&1 ) || true
+          tar -czf ../out.tgz output.txt out-tool.log lab/logs || true
+          LABKEY="$K" openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:LABKEY -in ../out.tgz -out ../out.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: out-3180r3-${{ matrix.os }}
+          path: out.bin
+          retention-days: 1
