@@ -109,7 +109,7 @@ jobs:
           New-Item -ItemType Directory -Force 'C:\efl\lab' | Out-Null
           Decrypt-File (Join-Path $env:GITHUB_WORKSPACE 'data.bin') 'C:\efl\lab.tar.gz'
           & tar.exe -xzf 'C:\efl\lab.tar.gz' -C 'C:\efl\lab'
-          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'C:\efl\lab\efl_r1_win.ps1' *> "$env:RUNNER_TEMP\run.log"
+          & pwsh.exe -NoProfile -ExecutionPolicy Bypass -File 'C:\efl\lab\efl_r1_win.ps1' *> "$env:RUNNER_TEMP\run.log"
           Encrypt-File "$env:RUNNER_TEMP\run.log" 'C:\efl\result-win.bin'
           "sealed"
       - uses: actions/upload-artifact@v4
