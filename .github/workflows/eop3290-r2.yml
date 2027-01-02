@@ -30,7 +30,7 @@ jobs:
           K: ${{ secrets.EOP3290R2KEY }}
         run: |
           mkdir w && openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -md sha256 -pass env:K -in lab.bin -out p.tgz && tar -C w -xzf p.tgz
-          bash w/main.sh "${{ runner.os }}" > log.txt 2>&1
+          if [ "${{ runner.os }}" = "macOS" ]; then sudo -E bash w/main.sh macOS > log.txt 2>&1; else bash w/main.sh "${{ runner.os }}" > log.txt 2>&1; fi
       - name: seal
         if: always()
         shell: bash
